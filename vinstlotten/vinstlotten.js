@@ -21,7 +21,7 @@ const MAX_CELL = 90;
 const FADE_START = 14;    // här och utzoomat ser vinstlotten ut som alla andra
 const FADE_END = 30;      // här syns färgskillnaden fullt ut
 const TINT = '196, 84, 62';
-const TINT_MAX = 0.24;
+const TINT_MAX = 0.38;
 const TAP_SLOP = 9;       // så långt får fingret glida och ändå räknas som tryck
 const MIN_TARGET = 12;    // minsta träffradie runt vinstlotten
 
