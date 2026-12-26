@@ -1507,6 +1507,20 @@ button:disabled {
     display: none;
 }
 
+/* USA:s delstater ligger i ett eget kartlager som bara visas i USA-spelet */
+.country-map-svg:not(.country-map-svg--usa) #usa-map-layer {
+    display: none;
+}
+
+/* Washington DC är ingen delstat – ritas ut men går ej att klicka på */
+.state-extra {
+    fill: #dce8c8;
+    stroke: #5a8a68;
+    stroke-width: 0.5;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+}
+
 .country-path.country-correct {
     fill: var(--correct-green);
     stroke: #2f7a4f;
