@@ -2931,7 +2931,7 @@ function startLanderGame() {
     finishLanderPreview();
 
     // Neutral rubrik tills första frågan visas
-    elements.landerCountryName.textContent = continent === 'usa' ? 'DELSTATEN' : 'LANDET';
+    setLanderPrompt(continent === 'usa' ? 'DELSTATEN' : 'LANDET');
 
     // Endast de världsdelskopplade varianterna visar ländernas namn i förväg.
     // Varianten "hela världen" startar direkt utan förhandsvisning.
@@ -3185,6 +3185,28 @@ function clearLanderHighlights() {
     });
 }
 
+// Skriv namnet i rubriken. Långa namn krymps så att de får plats på en rad –
+// annars ändras kartrutans höjd och kartan flyttar sig mellan frågorna.
+function setLanderPrompt(text) {
+    elements.landerCountryName.textContent = text;
+    fitLanderPrompt();
+}
+
+function fitLanderPrompt() {
+    const el = elements.landerCountryName;
+    const prompt = el.parentElement;
+    el.style.fontSize = '';
+    const style = getComputedStyle(prompt);
+    let available = prompt.clientWidth;
+    if (style.flexDirection === 'row') {
+        available -= prompt.firstElementChild.offsetWidth + (parseFloat(style.columnGap) || 0);
+    }
+    if (available > 0 && el.offsetWidth > available) {
+        const size = parseFloat(getComputedStyle(el).fontSize);
+        el.style.fontSize = Math.floor(size * available / el.offsetWidth) + 'px';
+    }
+}
+
 function nextLanderQuestion() {
     if (state.currentQuestion >= state.landerTotal) {
         endGame();
@@ -3204,7 +3226,7 @@ function nextLanderQuestion() {
 
     const path = document.getElementById('land-' + slug);
     const name = path ? (path.dataset.name || slug) : slug;
-    elements.landerCountryName.textContent = name.toUpperCase();
+    setLanderPrompt(name.toUpperCase());
 }
 
 function handleLanderClick(clickedSlug, pathElement) {
@@ -3262,6 +3284,7 @@ function resetLanderView() {
 // Är spelaren inzoomad behålls zoomnivå och mittpunkt.
 function refitLanderView() {
     if (state.currentScreen !== 'landerGame' || !state.landerBounds) return;
+    fitLanderPrompt();
     const old = state.landerBounds;
     const v = state.landerView;
     const zoom = old.w / v.w;
@@ -3317,26 +3340,26 @@ function clampLanderView() {
 }
 
 function zoomLanderAt(clientX, clientY, factor) {
+    const point = { x: clientX, y: clientY };
+    moveLanderView(point, point, factor);
+}
+
+// Zooma med en faktor och flytta kartan så att det som låg under skärmpunkten
+// `from` hamnar under skärmpunkten `to`.
+function moveLanderView(from, to, factor) {
     const draw = getLanderDrawnRect();
+    if (!draw.width || !draw.height) return;
     const v = state.landerView;
-    // Förhållande av pekpunkten inom det ritade området (0-1)
-    let rx = (clientX - draw.left) / draw.width;
-    let ry = (clientY - draw.top) / draw.height;
-    rx = Math.max(0, Math.min(1, rx));
-    ry = Math.max(0, Math.min(1, ry));
     // Punkt i kartkoordinater
-    const px = v.x + rx * v.w;
-    const py = v.y + ry * v.h;
+    const px = v.x + (from.x - draw.left) / draw.width * v.w;
+    const py = v.y + (from.y - draw.top) / draw.height * v.h;
     // Ny bredd
     const maxW = (state.landerBounds && state.landerBounds.w) || LANDER_MAP.W;
-    let newW = v.w / factor;
-    newW = Math.max(LANDER_MAP.MIN_W, Math.min(maxW, newW));
-    const newH = newW / landerAspect();
+    v.w = Math.max(LANDER_MAP.MIN_W, Math.min(maxW, v.w / factor));
+    v.h = v.w / landerAspect();
     // Behåll punkten under pekaren
-    v.x = px - rx * newW;
-    v.y = py - ry * newH;
-    v.w = newW;
-    v.h = newH;
+    v.x = px - (to.x - draw.left) / draw.width * v.w;
+    v.y = py - (to.y - draw.top) / draw.height * v.h;
     clampLanderView();
     applyLanderView();
 }
@@ -3349,7 +3372,12 @@ function bindLanderInteractions() {
     const viewport = elements.landerMapViewport;
     if (!svg || !viewport) return;
 
-    window.addEventListener('resize', refitLanderView);
+    // Följ kartrutans verkliga storlek (vriden skärm, ändrat fönster m.m.)
+    if (window.ResizeObserver) {
+        new ResizeObserver(refitLanderView).observe(viewport);
+    } else {
+        window.addEventListener('resize', refitLanderView);
+    }
 
     // Klick på länder
     svg.querySelectorAll('.country-path').forEach(path => {
@@ -3380,91 +3408,82 @@ function bindLanderInteractions() {
     // Hjulzoom
     viewport.addEventListener('wheel', (e) => {
         e.preventDefault();
-        const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-        zoomLanderAt(e.clientX, e.clientY, factor);
+        // Zooma i takt med rörelsen: styrplattor skickar många små steg, mushjul få stora
+        const unit = e.deltaMode === 1 ? 33 : (e.deltaMode === 2 ? 100 : 1);
+        const speed = e.ctrlKey ? 0.01 : 0.0014; // ctrlKey = nyp på styrplatta
+        const step = Math.max(-0.25, Math.min(0.25, -e.deltaY * unit * speed));
+        if (step) zoomLanderAt(e.clientX, e.clientY, Math.exp(step));
     }, { passive: false });
 
     // Pekare för panorering + nypzoom
     const pointers = new Map();
-    let last = null;         // senaste position för en-fingers panorering
-    let startPos = null;     // startposition för att skilja tryck från drag
-    let pinchDist = 0;       // avstånd mellan två fingrar
-    let captured = false;    // om vi fångat pekaren för aktiv drag/pan
+    let last = null;       // senaste läge: mittpunkt och avstånd för fingrarna
+    let startPos = null;   // startposition för att skilja tryck från drag
+    let moving = false;    // om kartan flyttas/zoomas (och trycket alltså inte är ett svar)
+
+    // Fingrarnas mittpunkt och avstånd (ett finger: dess position, avstånd 0).
+    // Fler än två fingrar: de två första styr.
+    function readGesture() {
+        const [a, b] = [...pointers.values()];
+        if (!a) return null;
+        if (!b) return { x: a.x, y: a.y, dist: 0 };
+        return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, dist: Math.hypot(a.x - b.x, a.y - b.y) };
+    }
+
+    function startMoving() {
+        moving = true;
+        viewport.dataset.dragged = 'true';
+        // Fånga pekarna så att rörelsen följs även utanför kartrutan
+        pointers.forEach((_, id) => {
+            try { viewport.setPointerCapture(id); } catch (err) {}
+        });
+    }
 
     function onPointerDown(e) {
         // Låt zoomknapparna hantera sina egna klick
         if (e.target.closest('.lander-zoom-controls')) return;
         pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (pointers.size === 1) {
+            moving = false;
             viewport.dataset.dragged = 'false';
-            last = { x: e.clientX, y: e.clientY };
             startPos = { x: e.clientX, y: e.clientY };
-        } else if (pointers.size === 2) {
-            const pts = [...pointers.values()];
-            pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        } else {
             // Två fingrar = zoom, aldrig ett landval
-            viewport.dataset.dragged = 'true';
+            startMoving();
         }
+        // Börja om från fingrarnas nuvarande läge, annars hoppar kartan
+        last = readGesture();
     }
 
     function onPointerMove(e) {
         if (!pointers.has(e.pointerId)) return;
+        // Musknappen släpptes utan att vi fick veta det
+        if (e.pointerType === 'mouse' && e.buttons === 0) { onPointerUp(e); return; }
         pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-        if (pointers.size === 2) {
-            // Nypzoom
-            const pts = [...pointers.values()];
-            const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-            if (pinchDist > 0) {
-                const factor = dist / pinchDist;
-                const midX = (pts[0].x + pts[1].x) / 2;
-                const midY = (pts[0].y + pts[1].y) / 2;
-                zoomLanderAt(midX, midY, factor);
-            }
-            pinchDist = dist;
-            viewport.dataset.dragged = 'true';
-            return;
-        }
-
-        if (pointers.size === 1 && last) {
-            const moved = startPos ? Math.hypot(e.clientX - startPos.x, e.clientY - startPos.y) : 0;
+        const now = readGesture();
+        if (!moving) {
             // Börja panorera först när rörelsen är tydlig (så tapp på land inte blir drag)
-            if (!captured && moved <= 6) { last = { x: e.clientX, y: e.clientY }; return; }
-            if (!captured) {
-                captured = true;
-                viewport.dataset.dragged = 'true';
-                try { viewport.setPointerCapture(e.pointerId); } catch (err) {}
-            }
-            const draw = getLanderDrawnRect();
-            const v = state.landerView;
-            const dx = e.clientX - last.x;
-            const dy = e.clientY - last.y;
-            v.x -= dx / draw.width * v.w;
-            v.y -= dy / draw.height * v.h;
-            clampLanderView();
-            applyLanderView();
-            last = { x: e.clientX, y: e.clientY };
+            if (Math.hypot(now.x - startPos.x, now.y - startPos.y) > 6) startMoving();
+        } else {
+            const factor = last.dist > 0 && now.dist > 0 ? now.dist / last.dist : 1;
+            moveLanderView(last, now, factor);
         }
+        last = now;
     }
 
     function onPointerUp(e) {
-        if (!pointers.has(e.pointerId)) return;
-        pointers.delete(e.pointerId);
-        if (pointers.size < 2) pinchDist = 0;
-        try { viewport.releasePointerCapture(e.pointerId); } catch (err) {}
-        if (pointers.size === 0) {
-            last = null;
-            startPos = null;
-            captured = false;
-            // Nollställ drag-flaggan strax efter så efterföljande klick tillåts
-            setTimeout(() => { viewport.dataset.dragged = 'false'; }, 0);
-        }
+        if (!pointers.delete(e.pointerId)) return;
+        // Fingrar som är kvar fortsätter från sitt nuvarande läge.
+        // Drag-flaggan nollställs vid nästa tryck, så att ett klick efter draget ignoreras.
+        last = readGesture();
     }
 
     viewport.addEventListener('pointerdown', onPointerDown);
     viewport.addEventListener('pointermove', onPointerMove);
-    viewport.addEventListener('pointerup', onPointerUp);
-    viewport.addEventListener('pointercancel', onPointerUp);
+    // På window, så att släpp utanför kartrutan också märks
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
 }
 
 // ========================================

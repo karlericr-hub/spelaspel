@@ -1449,7 +1449,9 @@ button:disabled {
     font-size: 1.9rem;
     font-weight: 800;
     color: var(--forest-dark);
-    line-height: 1.1;
+    /* Fast radhöjd och en rad: kartan ska inte flytta sig när namnet byts */
+    line-height: 2.1rem;
+    white-space: nowrap;
     text-shadow: 0 3px 6px rgba(45, 90, 61, 0.15);
     animation: letterPop 0.4s ease-out;
 }
@@ -1625,6 +1627,7 @@ button:disabled {
 @media (min-width: 500px) {
     .lander-country-name {
         font-size: 2.2rem;
+        line-height: 2.4rem;
     }
 }
 
@@ -1639,6 +1642,7 @@ button:disabled {
 
     .lander-country-name {
         font-size: 1.4rem;
+        line-height: 1.6rem;
     }
 }
 
