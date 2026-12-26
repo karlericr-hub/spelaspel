@@ -511,6 +511,7 @@ const state = {
     landerTotal: 10, // Antal frågor i aktuell omgång (kan vara färre än 10 i små världsdelar)
     landerBounds: null, // Yttre gräns för zoom/pan (hela kartan eller inzoomad världsdel)
     landerView: { x: 0, y: 0, w: 1000, h: 500 }, // Aktuell viewBox för zoom/pan
+    landerNextTimer: null, // Timer till nästa fråga efter rätt svar
     landerPreviewInterval: null, // Timer för förhandsvisningen av alla ländernamn
     landerPreviewActive: false, // Om förhandsvisningen (namnen på kartan) pågår
     // Hitta bokstaven
@@ -3013,6 +3014,8 @@ function showLanderPreview(continent, onDone) {
 
 // Avsluta/städa upp förhandsvisningen (timer, etiketter och banner)
 function finishLanderPreview() {
+    // Stoppa väntande nästa fråga, annars kan den dyka upp i en ny omgång eller på en annan skärm
+    clearTimeout(state.landerNextTimer);
     if (state.landerPreviewInterval) {
         clearInterval(state.landerPreviewInterval);
         state.landerPreviewInterval = null;
@@ -3220,7 +3223,7 @@ function handleLanderClick(clickedSlug, pathElement) {
         updateProgressDots(elements.landerProgressDots, state.currentQuestion, 'completed');
         state.currentQuestion++;
 
-        setTimeout(() => {
+        state.landerNextTimer = setTimeout(() => {
             nextLanderQuestion();
         }, CONFIG.delayAfterCorrect);
     } else {
@@ -3252,6 +3255,28 @@ function applyLanderView() {
 function resetLanderView() {
     const b = state.landerBounds || { x: 0, y: 0, w: LANDER_MAP.W, h: LANDER_MAP.H };
     state.landerView = { x: b.x, y: b.y, w: b.w, h: b.h };
+    applyLanderView();
+}
+
+// Kartrutan har ändrat form (t.ex. vriden skärm): passa in kartan på nytt.
+// Är spelaren inzoomad behålls zoomnivå och mittpunkt.
+function refitLanderView() {
+    if (state.currentScreen !== 'landerGame' || !state.landerBounds) return;
+    const old = state.landerBounds;
+    const v = state.landerView;
+    const zoom = old.w / v.w;
+    const cx = v.x + v.w / 2;
+    const cy = v.y + v.h / 2;
+    setupLanderContinent(state.landerContinent || 'world');
+    if (zoom <= 1.01) {
+        resetLanderView();
+        return;
+    }
+    v.w = state.landerBounds.w / zoom;
+    v.h = v.w / landerAspect();
+    v.x = cx - v.w / 2;
+    v.y = cy - v.h / 2;
+    clampLanderView();
     applyLanderView();
 }
 
@@ -3323,6 +3348,8 @@ function bindLanderInteractions() {
     const svg = elements.countryMapSvg;
     const viewport = elements.landerMapViewport;
     if (!svg || !viewport) return;
+
+    window.addEventListener('resize', refitLanderView);
 
     // Klick på länder
     svg.querySelectorAll('.country-path').forEach(path => {
