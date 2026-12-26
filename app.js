@@ -105,6 +105,19 @@ const CONFIG = {
             'brazil', 'argentina', 'chile', 'uruguay', 'bolivia', 'peru',
             'colombia', 'venezuela', 'guyana', 'suriname', 'ecuador', 'paraguay',
             'falkland-is'
+        ],
+        // USA:s delstater - egen karta (#usa-map-layer), spelas från Geografi-menyn
+        usa: [
+            'us-alabama', 'us-alaska', 'us-arizona', 'us-arkansas', 'us-california',
+            'us-colorado', 'us-connecticut', 'us-delaware', 'us-florida', 'us-georgia',
+            'us-hawaii', 'us-idaho', 'us-illinois', 'us-indiana', 'us-iowa',
+            'us-kansas', 'us-kentucky', 'us-louisiana', 'us-maine', 'us-maryland',
+            'us-massachusetts', 'us-michigan', 'us-minnesota', 'us-mississippi', 'us-missouri',
+            'us-montana', 'us-nebraska', 'us-nevada', 'us-new-hampshire', 'us-new-jersey',
+            'us-new-mexico', 'us-new-york', 'us-north-carolina', 'us-north-dakota', 'us-ohio',
+            'us-oklahoma', 'us-oregon', 'us-pennsylvania', 'us-rhode-island', 'us-south-carolina',
+            'us-south-dakota', 'us-tennessee', 'us-texas', 'us-utah', 'us-vermont',
+            'us-virginia', 'us-washington', 'us-west-virginia', 'us-wisconsin', 'us-wyoming'
         ]
     },
     // Världsdelar - ID matchar SVG path ID:n
@@ -984,7 +997,7 @@ function startGame(gameType) {
         state.returnToArea = 'geografi';
         startContinentGame();
     } else if (gameType === 'lander') {
-        state.returnToArea = 'landerSelect';
+        state.returnToArea = state.landerContinent === 'usa' ? 'geografi' : 'landerSelect';
         startLanderGame();
     } else if (gameType === 'huvudstader') {
         state.returnToArea = 'huvudstaderSelect';
@@ -2916,6 +2929,9 @@ function startLanderGame() {
     // Ta bort ev. kvarvarande förhandsvisning från en tidigare omgång
     finishLanderPreview();
 
+    // Neutral rubrik tills första frågan visas
+    elements.landerCountryName.textContent = continent === 'usa' ? 'DELSTATEN' : 'LANDET';
+
     // Endast de världsdelskopplade varianterna visar ländernas namn i förväg.
     // Varianten "hela världen" startar direkt utan förhandsvisning.
     if (continent === 'world') {
@@ -2959,8 +2975,9 @@ function showLanderPreview(continent, onDone) {
         try { b = path.getBBox(); } catch (e) { return; }
         if (!b || (b.width === 0 && b.height === 0)) return;
         const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-        text.setAttribute('x', b.x + b.width / 2);
-        text.setAttribute('y', b.y + b.height / 2);
+        // Delstaterna har egna etikettpunkter; länderna namnges mitt i sin kartyta
+        text.setAttribute('x', path.dataset.labelX || b.x + b.width / 2);
+        text.setAttribute('y', path.dataset.labelY || b.y + b.height / 2);
         text.setAttribute('class', 'country-label');
         text.setAttribute('font-size', fontSize);
         text.textContent = path.dataset.name || slug;
@@ -2977,8 +2994,9 @@ function showLanderPreview(continent, onDone) {
     state.isProcessing = true; // hindra klick medan namnen visas
 
     let secondsLeft = LANDER_PREVIEW_SECONDS;
+    const what = continent === 'usa' ? 'delstaterna' : 'länderna';
     const render = () => {
-        banner.textContent = `Lär dig länderna! Spelet börjar om ${secondsLeft} s`;
+        banner.textContent = `Lär dig ${what}! Spelet börjar om ${secondsLeft} s`;
     };
     render();
 
@@ -3011,7 +3029,7 @@ function finishLanderPreview() {
 // Alla länder som är utritade på kartan (för Världen-varianten)
 function getAllCountrySlugs() {
     if (!elements.countryMapSvg) return CONFIG.landerCountries;
-    const slugs = Array.from(elements.countryMapSvg.querySelectorAll('.country-path'))
+    const slugs = Array.from(elements.countryMapSvg.querySelectorAll('#country-map-layer .country-path'))
         .map(p => p.id.replace(/^land-/, ''))
         .filter(Boolean);
     return slugs.length ? slugs : CONFIG.landerCountries;
@@ -3076,6 +3094,7 @@ function setupLanderContinent(continent) {
 
     // Nollställ tidigare markeringar av aktiva länder
     svg.querySelectorAll('.country-path').forEach(p => p.classList.remove('country-active'));
+    svg.classList.toggle('country-map-svg--usa', continent === 'usa');
 
     if (continent === 'world') {
         svg.classList.remove('country-map-svg--solo');
